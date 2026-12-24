@@ -1,8 +1,9 @@
 # PowerShell script to run job crawler and push updates to GitHub
 $ErrorActionPreference = "Stop"
 
-# Navigate to project directory
-Set-Location -Path "d:\Project-26\JobListing"
+# Navigate to repository root relative to this script
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -Path $repoRoot
 
 Write-Output "Running job crawler..."
 node scripts/crawlJobs.js

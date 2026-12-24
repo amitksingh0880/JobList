@@ -1,134 +1,249 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
   FlatList,
-  SafeAreaView,
+  Platform,
   Pressable,
-  Linking,
-  Animated,
-  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SearchBar } from '../../components/SearchBar';
 import { EmptyState } from '../../components/EmptyState';
+import { SkeletonJobCard } from '../../components/SkeletonJobCard';
+import { AppHeader } from '../../components/ui/AppHeader';
+import { Badge } from '../../components/ui/Badge';
+import { NeoButton } from '../../components/ui/NeoButton';
+import { DocsIllustration } from '../../components/illustrations/HairlineIllustrations';
 import { useJobs } from '../../hooks/useJobs';
-import { ThemeColors, ThemeSpacing, ThemeFonts, ThemeBorderRadius, ThemeShadow } from '../../constants/theme';
+import { useResponsive } from '../../hooks/useResponsive';
+import {
+  cleanDisplayText,
+  formatIndianDate,
+  isDirectPdfLink,
+  openExternalLink,
+} from '../../services/jobsService';
+import { JOB_CATEGORIES } from '../../constants/categories';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeFonts,
+  ThemeLayout,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../../constants/theme';
+import type { CategoryKey } from '../../constants/theme';
 import type { Job } from '../../types/job';
 
+/**
+ * Official Documents & Notifications Browser
+ * Accurately reflects its true purpose: browsing official notification PDFs and apply portals
+ * from the indexed dataset (not fake push notifications).
+ */
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { isDesktop, jobGridColumns } = useResponsive();
   const { allJobs, loading } = useJobs();
-  const [searchQuery, setSearchQuery] = React.useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pdfOnly, setPdfOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryKey>('All');
 
-  // Filter jobs that have a notification link
-  const jobsWithDocs = React.useMemo(() => {
-    return allJobs.filter(job => job.notificationLink);
-  }, [allJobs]);
+  const jobsWithDocs = useMemo(() => allJobs.filter((job) => Boolean(job.notificationLink)), [allJobs]);
+  const directPdfCount = useMemo(
+    () => jobsWithDocs.filter((job) => isDirectPdfLink(job.notificationLink)).length,
+    [jobsWithDocs]
+  );
 
-  // Handle local searching through the documents
-  const filteredJobs = React.useMemo(() => {
-    if (!searchQuery) return jobsWithDocs;
-    const q = searchQuery.toLowerCase();
-    return jobsWithDocs.filter(
-      job =>
+  const filteredJobs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return jobsWithDocs.filter((job) => {
+      if (pdfOnly && !isDirectPdfLink(job.notificationLink)) return false;
+      if (categoryFilter !== 'All' && job.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
         job.title.toLowerCase().includes(q) ||
         job.department.toLowerCase().includes(q) ||
         job.category.toLowerCase().includes(q) ||
-        (job.qualification && job.qualification.toLowerCase().includes(q))
-    );
-  }, [jobsWithDocs, searchQuery]);
+        Boolean(job.qualification && job.qualification.toLowerCase().includes(q))
+      );
+    });
+  }, [jobsWithDocs, searchQuery, pdfOnly, categoryFilter]);
 
-  const handleOpenURL = async (url: string) => {
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        console.warn(`Don't know how to open URI: ${url}`);
-      }
-    } catch (error) {
-      console.error('Failed to open link:', error);
-    }
-  };
+  const horizontalPadding = isDesktop ? ThemeSpacing.xl : ThemeSpacing.lg;
 
-  const renderItem = ({ item }: { item: Job }) => {
-    const categoryColor = ThemeColors.categories[item.category as keyof typeof ThemeColors.categories] ?? ThemeColors.surface;
-    const isDirectPdf = item.notificationLink?.endsWith('.pdf') || item.notificationLink?.includes('files.govtjobsalert.in') || item.notificationLink?.includes('drive.google.com/file');
+  const headerBlock = (
+    <View style={styles.headerBlock}>
+      <AppHeader
+        title="Official Documents"
+        subtitle="Direct access to notification PDFs, advertisements, and official apply links."
+        right={isDesktop ? <DocsIllustration size={84} /> : undefined}
+      />
+
+      <SearchBar
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        placeholder="Filter documents by exam, department, or qualification..."
+      />
+
+      {/* Document type switch + Category filter */}
+      <View style={styles.filterRow}>
+        <Pressable
+          onPress={() => setPdfOnly(false)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: !pdfOnly }}
+          style={[
+            styles.typeChip,
+            !pdfOnly && styles.typeChipActive,
+            Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+          ]}
+        >
+          <Text style={[styles.typeChipText, !pdfOnly && styles.typeChipTextActive]}>
+            All ({jobsWithDocs.length})
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => setPdfOnly(true)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: pdfOnly }}
+          style={[
+            styles.typeChip,
+            pdfOnly && styles.typeChipActive,
+            Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+          ]}
+        >
+          <Ionicons
+            name="document-attach-outline"
+            size={14}
+            color={pdfOnly ? ThemeColors.textInverse : ThemeColors.textPrimary}
+          />
+          <Text style={[styles.typeChipText, pdfOnly && styles.typeChipTextActive]}>
+            Direct PDFs ({directPdfCount})
+          </Text>
+        </Pressable>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.catScroll}
+          style={styles.catScrollWrap}
+        >
+          {JOB_CATEGORIES.map((cat) => {
+            const active = categoryFilter === cat.key;
+            return (
+              <Pressable
+                key={cat.key}
+                onPress={() => setCategoryFilter(cat.key)}
+                style={[
+                  styles.catPill,
+                  active && { backgroundColor: cat.key === 'All' ? ThemeColors.primary : cat.color },
+                  Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+                ]}
+              >
+                <Text style={[styles.catPillText, active && styles.catPillTextActive]}>
+                  {cat.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <Text style={[styles.countText, ThemeFonts.tabular]}>
+        Showing <Text style={styles.countStrong}>{filteredJobs.length}</Text>{' '}
+        {filteredJobs.length === 1 ? 'document' : 'documents'}
+      </Text>
+    </View>
+  );
+
+  const renderDocCard = ({ item }: { item: Job }) => {
+    const categoryColor =
+      ThemeColors.categories[item.category as keyof typeof ThemeColors.categories] ??
+      ThemeColors.surfaceSecondary;
+    const isPdf = isDirectPdfLink(item.notificationLink);
+    const hasDistinctApply = Boolean(item.applyLink) && item.applyLink !== item.notificationLink;
 
     return (
-      <View style={styles.cardWrapper}>
-        <View style={[styles.card, { backgroundColor: categoryColor }]}>
-          {/* Inner card content box */}
-          <View style={styles.cardInner}>
-            <View style={styles.topRow}>
-              <View style={styles.categoryBadge}>
-                <Text style={styles.categoryText}>{item.category.toUpperCase()}</Text>
-              </View>
-              <View style={[styles.docTypeBadge, { backgroundColor: isDirectPdf ? '#D1FAE5' : '#FFF3C4' }]}>
-                <Ionicons
-                  name={isDirectPdf ? 'document-attach' : 'link'}
-                  size={12}
-                  color={isDirectPdf ? '#065F46' : '#92400E'}
+      <View style={jobGridColumns > 1 ? styles.gridCol : styles.singleCol}>
+        <View style={styles.card}>
+          <View style={[styles.stripe, { backgroundColor: categoryColor }]} />
+          <View style={styles.cardBody}>
+            <Pressable
+              onPress={() => router.push(`/job/${item.id}`)}
+              style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : undefined}
+              accessibilityRole="button"
+              accessibilityLabel={`View details for ${cleanDisplayText(item.title)}`}
+            >
+              <View style={styles.topRow}>
+                <Badge
+                  label={item.category === 'State' ? 'State PSC' : item.category}
+                  tone="custom"
+                  customBg={categoryColor}
                 />
-                <Text style={[styles.docTypeText, { color: isDirectPdf ? '#065F46' : '#92400E' }]}>
-                  {isDirectPdf ? 'OFFICIAL PDF' : 'LINK'}
-                </Text>
+                <Badge
+                  label={isPdf ? 'Official PDF' : 'Notice Link'}
+                  tone={isPdf ? 'success' : 'warning'}
+                  icon={isPdf ? 'document-attach-outline' : 'link-outline'}
+                />
               </View>
-            </View>
 
-            <Text style={styles.jobTitle} numberOfLines={2}>
-              {item.title}
-            </Text>
-
-            <View style={styles.infoRow}>
-              <Ionicons name="business-outline" size={14} color={ThemeColors.textSecondary} style={{ marginRight: 6 }} />
-              <Text style={styles.departmentText} numberOfLines={1}>
-                {item.department}
+              <Text style={styles.jobTitle} numberOfLines={2}>
+                {cleanDisplayText(item.title)}
               </Text>
-            </View>
 
-            {item.qualification && (
-              <View style={styles.infoRow}>
-                <Ionicons name="school-outline" size={14} color={ThemeColors.textMuted} style={{ marginRight: 6 }} />
-                <Text style={styles.qualificationText} numberOfLines={1}>
-                  {item.qualification}
+              <View style={styles.metaRow}>
+                <Ionicons name="business-outline" size={14} color={ThemeColors.textMuted} />
+                <Text style={styles.department} numberOfLines={1}>
+                  {cleanDisplayText(item.department)}
                 </Text>
               </View>
-            )}
-          </View>
 
-          {/* Direct Neubrutalist Buttons on card base */}
-          <View style={styles.buttonRow}>
-            {item.notificationLink && (
-              <Pressable
-                onPress={() => handleOpenURL(item.notificationLink!)}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  styles.pdfBtn,
-                  pressed && styles.btnPressed,
-                ]}
-              >
-                <Ionicons name="document-text" size={16} color="#000" />
-                <Text style={styles.btnText}>View PDF</Text>
-              </Pressable>
-            )}
+              <View style={styles.metaRow}>
+                <Ionicons name="calendar-outline" size={14} color={ThemeColors.textMuted} />
+                <Text style={[styles.metaMuted, ThemeFonts.tabular]}>
+                  Last date: {formatIndianDate(item.lastDate)}
+                </Text>
+              </View>
+            </Pressable>
 
-            {item.applyLink && (
-              <Pressable
-                onPress={() => handleOpenURL(item.applyLink!)}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  styles.applyBtn,
-                  pressed && styles.btnPressed,
-                ]}
-              >
-                <Ionicons name="open-outline" size={16} color="#000" />
-                <Text style={styles.btnText}>Apply Online</Text>
-              </Pressable>
-            )}
+            <View style={styles.divider} />
+
+            {/* Visually distinct PDF vs Apply Online actions */}
+            <View style={styles.actions}>
+              {item.notificationLink ? (
+                <NeoButton
+                  label={isPdf ? 'View PDF' : 'Open Notice'}
+                  onPress={() => openExternalLink(item.notificationLink)}
+                  variant="info"
+                  size="sm"
+                  icon="document-text-outline"
+                  style={styles.actionBtn}
+                />
+              ) : null}
+              {hasDistinctApply ? (
+                <NeoButton
+                  label="Apply Online"
+                  onPress={() => openExternalLink(item.applyLink)}
+                  variant="primary"
+                  size="sm"
+                  icon="open-outline"
+                  style={styles.actionBtn}
+                />
+              ) : (
+                <NeoButton
+                  label="Full Details"
+                  onPress={() => router.push(`/job/${item.id}`)}
+                  variant="secondary"
+                  size="sm"
+                  iconRight="arrow-forward"
+                  style={styles.actionBtn}
+                />
+              )}
+            </View>
           </View>
         </View>
       </View>
@@ -136,49 +251,48 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Alerts & Docs</Text>
-          <Text style={styles.subtitle}>Download official PDF advertisements & apply online</Text>
-        </View>
-
-        {/* Search Bar */}
-        <View style={styles.searchContainer}>
-          <SearchBar
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search notifications, exams, PDFs..."
-          />
-        </View>
-
-        {/* List content */}
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#000" />
-            <Text style={styles.loadingText}>Fetching documents...</Text>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {loading ? (
+        <ScrollView contentContainerStyle={[styles.scrollInner, { paddingHorizontal: horizontalPadding }]}>
+          <View style={styles.constrained}>
+            {headerBlock}
+            <View style={styles.skeletonList}>
+              {Array.from({ length: 4 }).map((_, i) => (
+                <SkeletonJobCard key={i} />
+              ))}
+            </View>
           </View>
-        ) : filteredJobs.length === 0 ? (
-          <EmptyState
-            icon="document-lock-outline"
-            title="No Documents Found"
-            subtitle={
-              searchQuery
-                ? `No notifications found matching "${searchQuery}"`
-                : 'Check back later. Real-time official documents will appear here when fetched.'
-            }
-          />
-        ) : (
-          <FlatList
-            data={filteredJobs}
-            renderItem={renderItem}
-            keyExtractor={item => item.id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.listContent}
-          />
-        )}
-      </View>
+        </ScrollView>
+      ) : (
+        <FlatList
+          key={`docs-cols-${jobGridColumns}`}
+          data={filteredJobs}
+          numColumns={jobGridColumns}
+          keyExtractor={(item) => item.id}
+          ListHeaderComponent={headerBlock}
+          ListEmptyComponent={
+            <EmptyState
+              variant="search"
+              title="No documents found"
+              subtitle="Adjust your search keyword, category, or PDF filter to browse available notices."
+              actionLabel="Reset Filters"
+              onAction={() => {
+                setSearchQuery('');
+                setPdfOnly(false);
+                setCategoryFilter('All');
+              }}
+            />
+          }
+          columnWrapperStyle={jobGridColumns > 1 ? styles.columnWrapper : undefined}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingHorizontal: horizontalPadding },
+            filteredJobs.length === 0 && styles.listContentEmpty,
+          ]}
+          showsVerticalScrollIndicator={false}
+          renderItem={renderDocCard}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -188,148 +302,168 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: ThemeColors.background,
   },
-  container: {
-    flex: 1,
+  scrollInner: {
+    paddingBottom: ThemeSpacing.xxl,
   },
-  header: {
-    paddingHorizontal: ThemeSpacing.lg,
-    paddingTop: ThemeSpacing.lg,
-    paddingBottom: ThemeSpacing.sm,
-  },
-  title: {
-    color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.xxl,
-    fontWeight: '900',
-    letterSpacing: -1,
-  },
-  subtitle: {
-    color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  searchContainer: {
-    paddingHorizontal: ThemeSpacing.lg,
-    paddingBottom: ThemeSpacing.md,
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: ThemeSpacing.sm,
-  },
-  loadingText: {
-    color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '800',
+  constrained: {
+    width: '100%',
+    maxWidth: ThemeLayout.contentMaxWidth,
+    alignSelf: 'center',
   },
   listContent: {
-    paddingBottom: 110, // Make room for floating bottom tab bar
+    width: '100%',
+    maxWidth: ThemeLayout.contentMaxWidth,
+    alignSelf: 'center',
+    paddingBottom: ThemeSpacing.xxl,
   },
-  cardWrapper: {
-    marginHorizontal: ThemeSpacing.lg,
-    marginVertical: 10,
-    borderRadius: ThemeBorderRadius.xl,
-    ...ThemeShadow.card,
+  listContentEmpty: {
+    flexGrow: 1,
+  },
+  headerBlock: {
+    gap: ThemeSpacing.md,
+    marginBottom: ThemeSpacing.md,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: ThemeSpacing.sm,
+  },
+  typeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 38,
+    borderRadius: ThemeBorderRadius.sm,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
+  },
+  typeChipActive: {
+    backgroundColor: ThemeColors.textPrimary,
+  },
+  typeChipText: {
+    fontFamily: ThemeFonts.bold,
+    fontSize: 12,
+    color: ThemeColors.textPrimary,
+  },
+  typeChipTextActive: {
+    color: ThemeColors.textInverse,
+  },
+  catScrollWrap: {
+    flexShrink: 1,
+  },
+  catScroll: {
+    gap: 6,
+    alignItems: 'center',
+  },
+  catPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: ThemeBorderRadius.full,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  catPillText: {
+    fontFamily: ThemeFonts.semiBold,
+    fontSize: 12,
+    color: ThemeColors.textSecondary,
+  },
+  catPillTextActive: {
+    fontFamily: ThemeFonts.bold,
+    color: ThemeColors.textPrimary,
+  },
+  countText: {
+    fontFamily: ThemeFonts.medium,
+    fontSize: ThemeFonts.sizes.xs,
+    color: ThemeColors.textMuted,
+  },
+  countStrong: {
+    fontFamily: ThemeFonts.display,
+    color: ThemeColors.textPrimary,
   },
   card: {
-    borderRadius: ThemeBorderRadius.xl,
-    borderWidth: 2,
+    flexDirection: 'row',
+    backgroundColor: ThemeColors.surface,
+    borderRadius: ThemeBorderRadius.lg,
+    borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    padding: ThemeSpacing.md,
+    height: '100%' as any,
+    ...ThemeShadow.xs,
   },
-  cardInner: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: ThemeBorderRadius.md,
-    borderWidth: 2,
-    borderColor: ThemeColors.border,
-    padding: ThemeSpacing.md,
-    marginBottom: ThemeSpacing.md,
+  stripe: {
+    width: 7,
+    borderTopLeftRadius: ThemeBorderRadius.lg - 2,
+    borderBottomLeftRadius: ThemeBorderRadius.lg - 2,
+    borderRightWidth: ThemeBorderWidth.hairline,
+    borderRightColor: ThemeColors.border,
+  },
+  cardBody: {
+    flex: 1,
+    padding: ThemeSpacing.lg,
+    justifyContent: 'space-between',
+    gap: ThemeSpacing.sm,
   },
   topRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: ThemeSpacing.sm,
     marginBottom: ThemeSpacing.sm,
   },
-  categoryBadge: {
-    backgroundColor: '#000',
-    borderRadius: ThemeBorderRadius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  categoryText: {
-    color: '#FFF',
-    fontSize: 9,
-    fontWeight: '900',
-  },
-  docTypeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1.5,
-    borderColor: '#000',
-    borderRadius: ThemeBorderRadius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  docTypeText: {
-    fontSize: 9,
-    fontWeight: '900',
-  },
   jobTitle: {
-    color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '800',
+    fontFamily: ThemeFonts.display,
+    fontSize: 16,
     lineHeight: 22,
-    marginBottom: 8,
-  },
-  departmentText: {
-    color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '700',
-    flex: 1,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    color: ThemeColors.textPrimary,
     marginBottom: 6,
   },
-  qualificationText: {
-    color: ThemeColors.textMuted,
-    fontSize: ThemeFonts.sizes.xs,
-    fontWeight: '700',
-  },
-  buttonRow: {
+  metaRow: {
     flexDirection: 'row',
-    gap: ThemeSpacing.md,
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 3,
+  },
+  department: {
+    fontFamily: ThemeFonts.medium,
+    fontSize: ThemeFonts.sizes.sm,
+    color: ThemeColors.textSecondary,
+    flex: 1,
+  },
+  metaMuted: {
+    fontFamily: ThemeFonts.medium,
+    fontSize: ThemeFonts.sizes.xs,
+    color: ThemeColors.textMuted,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: ThemeColors.borderSubtle,
+    marginVertical: 2,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: ThemeSpacing.sm,
   },
   actionBtn: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 2,
-    borderColor: '#000',
-    borderRadius: ThemeBorderRadius.md,
-    paddingVertical: 10,
-    ...ThemeShadow.button,
-    elevation: 2,
   },
-  pdfBtn: {
-    backgroundColor: ThemeColors.primary,
+  skeletonList: {
+    gap: ThemeSpacing.md,
   },
-  applyBtn: {
-    backgroundColor: ThemeColors.accent,
+  columnWrapper: {
+    gap: ThemeSpacing.md,
+    marginBottom: ThemeSpacing.md,
   },
-  btnText: {
-    color: '#000',
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '900',
+  gridCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  btnPressed: {
-    transform: [{ translateX: 2 }, { translateY: 2 }],
-    shadowOffset: { width: 1, height: 1 },
+  singleCol: {
+    marginBottom: ThemeSpacing.md,
   },
 });

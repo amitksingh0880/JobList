@@ -1,6 +1,12 @@
-import React from 'react';
-import { View, StyleSheet, Animated } from 'react-native';
-import { ThemeColors, ThemeBorderRadius, ThemeSpacing } from '../constants/theme';
+import React, { useEffect, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../constants/theme';
 
 interface SkeletonBoxProps {
   width?: number | string;
@@ -11,34 +17,34 @@ interface SkeletonBoxProps {
 
 const SkeletonBox = ({
   width = '100%',
-  height = 16,
+  height = 14,
   borderRadius = ThemeBorderRadius.sm,
   style,
 }: SkeletonBoxProps) => {
-  const shimmer = React.useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
 
-  React.useEffect(() => {
+  useEffect(() => {
     const animate = Animated.loop(
       Animated.sequence([
-        Animated.timing(shimmer, {
+        Animated.timing(pulse, {
           toValue: 1,
-          duration: 900,
+          duration: 750,
           useNativeDriver: true,
         }),
-        Animated.timing(shimmer, {
+        Animated.timing(pulse, {
           toValue: 0,
-          duration: 900,
+          duration: 750,
           useNativeDriver: true,
         }),
       ])
     );
     animate.start();
     return () => animate.stop();
-  }, [shimmer]);
+  }, [pulse]);
 
-  const opacity = shimmer.interpolate({
+  const opacity = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.4, 0.8],
+    outputRange: [0.55, 1],
   });
 
   return (
@@ -48,7 +54,7 @@ const SkeletonBox = ({
           width: width as any,
           height,
           borderRadius,
-          backgroundColor: ThemeColors.border,
+          backgroundColor: ThemeColors.surfaceSecondary,
           opacity,
         },
         style,
@@ -57,58 +63,67 @@ const SkeletonBox = ({
   );
 };
 
-interface SkeletonJobCardProps {
-  key?: React.Key;
-}
-
-export const SkeletonJobCard = ({}: SkeletonJobCardProps) => {
+/**
+ * Neubrutalist loading skeleton aligned with JobCard proportions.
+ */
+export function SkeletonJobCard() {
   return (
     <View style={styles.card}>
-      {/* Top row */}
-      <View style={styles.topRow}>
-        <SkeletonBox width={70} height={24} borderRadius={ThemeBorderRadius.full} />
-        <SkeletonBox width={24} height={24} borderRadius={ThemeBorderRadius.sm} />
-      </View>
+      <View style={styles.accentStrip} />
+      <View style={styles.body}>
+        <View style={styles.topRow}>
+          <SkeletonBox width={74} height={22} borderRadius={ThemeBorderRadius.sm} />
+          <SkeletonBox width={64} height={22} borderRadius={ThemeBorderRadius.sm} />
+          <SkeletonBox width={30} height={30} borderRadius={ThemeBorderRadius.sm} style={{ marginLeft: 'auto' }} />
+        </View>
 
-      {/* Title */}
-      <SkeletonBox width="90%" height={18} style={{ marginBottom: 8, marginTop: 4 }} />
-      <SkeletonBox width="65%" height={14} />
+        <SkeletonBox width="88%" height={18} style={{ marginTop: ThemeSpacing.sm }} />
+        <SkeletonBox width="56%" height={14} style={{ marginTop: ThemeSpacing.xs + 2 }} />
 
-      {/* Divider */}
-      <View style={styles.divider} />
+        <View style={styles.divider} />
 
-      {/* Bottom row */}
-      <View style={styles.bottomRow}>
-        <SkeletonBox width={90} height={26} borderRadius={ThemeBorderRadius.sm} />
-        <SkeletonBox width={80} height={26} borderRadius={ThemeBorderRadius.sm} />
-        <SkeletonBox width={100} height={26} borderRadius={ThemeBorderRadius.sm} style={{ marginLeft: 'auto' }} />
+        <View style={styles.footer}>
+          <SkeletonBox width={88} height={20} />
+          <SkeletonBox width={96} height={20} />
+          <SkeletonBox width={84} height={20} style={{ marginLeft: 'auto' }} />
+        </View>
       </View>
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
   card: {
+    flexDirection: 'row',
     backgroundColor: ThemeColors.surface,
     borderRadius: ThemeBorderRadius.lg,
-    padding: ThemeSpacing.lg,
-    borderWidth: 1,
+    borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    marginHorizontal: ThemeSpacing.lg,
-    marginVertical: ThemeSpacing.xs,
+    ...ThemeShadow.xs,
+  },
+  accentStrip: {
+    width: 6,
+    borderTopLeftRadius: ThemeBorderRadius.lg - 2,
+    borderBottomLeftRadius: ThemeBorderRadius.lg - 2,
+    backgroundColor: ThemeColors.accentLavender,
+  },
+  body: {
+    flex: 1,
+    padding: ThemeSpacing.lg,
   },
   topRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: ThemeSpacing.sm,
+    alignItems: 'center',
+    gap: ThemeSpacing.xs + 2,
   },
   divider: {
     height: 1,
-    backgroundColor: ThemeColors.border,
+    backgroundColor: ThemeColors.borderSubtle,
     marginVertical: ThemeSpacing.md,
   },
-  bottomRow: {
+  footer: {
     flexDirection: 'row',
-    gap: ThemeSpacing.xs,
+    alignItems: 'center',
+    gap: ThemeSpacing.sm,
   },
 });

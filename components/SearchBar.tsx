@@ -1,106 +1,137 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  TextInput,
-  StyleSheet,
+  Platform,
   Pressable,
-  Animated,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { ThemeColors, ThemeBorderRadius, ThemeSpacing, ThemeFonts, ThemeShadow } from '../constants/theme';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeFonts,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../constants/theme';
 
 interface SearchBarProps {
   value: string;
   onChangeText: (text: string) => void;
   onFocus?: () => void;
   onClear?: () => void;
+  onSubmit?: (text: string) => void;
   placeholder?: string;
   autoFocus?: boolean;
+  showShortcutHint?: boolean;
 }
 
-export const SearchBar = ({
+/**
+ * 21st.dev command-input pattern adapted to React Native.
+ * Uses high-contrast #171717 ink border with offset shadow on focus (no pale yellow focus wash).
+ * Supports `/` keyboard shortcut on web when `showShortcutHint` is enabled.
+ */
+export function SearchBar({
   value,
   onChangeText,
   onFocus,
   onClear,
-  placeholder = 'Search jobs, departments...',
+  onSubmit,
+  placeholder = 'Search jobs, departments, exams...',
   autoFocus = false,
-}: SearchBarProps) => {
-  const [isFocused, setIsFocused] = React.useState(false);
-  const borderAnim = React.useRef(new Animated.Value(0)).current;
+  showShortcutHint = false,
+}: SearchBarProps) {
+  const inputRef = useRef<TextInput>(null);
+  const [isFocused, setIsFocused] = useState(false);
 
-  const handleFocus = () => {
-    setIsFocused(true);
-    Animated.timing(borderAnim, {
-      toValue: 1,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
-    onFocus?.();
-  };
-
-  const handleBlur = () => {
-    setIsFocused(false);
-    Animated.timing(borderAnim, {
-      toValue: 0,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
-  };
-
-  const borderColor = borderAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [ThemeColors.border, ThemeColors.primary],
-  });
+  useEffect(() => {
+    if (!showShortcutHint || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+      if (!isTyping && e.key === '/') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showShortcutHint]);
 
   return (
-    <Animated.View style={[styles.container, { borderColor }]}>
+    <View style={[styles.container, isFocused && styles.containerFocused]}>
       <Ionicons
         name="search-outline"
-        size={18}
-        color={isFocused ? ThemeColors.primary : ThemeColors.textMuted}
+        size={19}
+        color={isFocused ? ThemeColors.textPrimary : ThemeColors.textMuted}
         style={styles.icon}
       />
       <TextInput
-        style={styles.input}
+        ref={inputRef}
+        style={[
+          styles.input,
+          Platform.OS === 'web' && ({ outlineStyle: 'none' } as any),
+        ]}
         value={value}
         onChangeText={onChangeText}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
+        onFocus={() => {
+          setIsFocused(true);
+          onFocus?.();
+        }}
+        onBlur={() => setIsFocused(false)}
+        onSubmitEditing={() => onSubmit?.(value)}
         placeholder={placeholder}
         placeholderTextColor={ThemeColors.textMuted}
         autoFocus={autoFocus}
         returnKeyType="search"
         autoCapitalize="none"
         autoCorrect={false}
+        accessibilityLabel={placeholder}
       />
-      {value.length > 0 && (
+      {value.length > 0 ? (
         <Pressable
           onPress={() => {
             onChangeText('');
             onClear?.();
+            inputRef.current?.focus();
           }}
-          hitSlop={8}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          style={styles.clearBtn}
         >
-          <Ionicons name="close-circle" size={18} color={ThemeColors.textMuted} />
+          <Ionicons name="close" size={16} color={ThemeColors.textPrimary} />
         </Pressable>
-      )}
-    </Animated.View>
+      ) : showShortcutHint && Platform.OS === 'web' ? (
+        <View style={styles.kbd}>
+          <Text style={styles.kbdText}>/</Text>
+        </View>
+      ) : null}
+    </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     backgroundColor: ThemeColors.surface,
     borderRadius: ThemeBorderRadius.md,
-    borderWidth: 2,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
     paddingHorizontal: ThemeSpacing.md,
-    paddingVertical: ThemeSpacing.sm,
     gap: ThemeSpacing.sm,
+    ...ThemeShadow.xs,
+  },
+  containerFocused: {
+    backgroundColor: ThemeColors.surfaceFocus,
     ...ThemeShadow.button,
-    elevation: 2,
   },
   icon: {
     flexShrink: 0,
@@ -108,8 +139,32 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     color: ThemeColors.textPrimary,
+    fontFamily: ThemeFonts.medium,
     fontSize: ThemeFonts.sizes.md,
-    fontWeight: '500',
-    padding: 0,
+    paddingVertical: 10,
+    minWidth: 0,
+  },
+  clearBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: ThemeBorderRadius.full,
+    backgroundColor: ThemeColors.surfaceSecondary,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kbd: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: ThemeBorderRadius.xs,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.borderSubtle,
+    backgroundColor: ThemeColors.surfaceSecondary,
+  },
+  kbdText: {
+    fontFamily: ThemeFonts.display,
+    fontSize: 11,
+    color: ThemeColors.textMuted,
   },
 });

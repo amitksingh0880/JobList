@@ -1,22 +1,37 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  Linking,
-  Modal,
   Animated,
-  Dimensions,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
   TouchableWithoutFeedback,
+  View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { Job } from '../types/job';
-import { formatDeadline } from '../services/jobsService';
-import { ThemeColors, ThemeBorderRadius, ThemeSpacing, ThemeFonts, ThemeShadow } from '../constants/theme';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+import {
+  cleanDisplayText,
+  formatDeadline,
+  formatIndianDate,
+  getDeadlineUrgency,
+  isDirectPdfLink,
+  openExternalLink,
+} from '../services/jobsService';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeFonts,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../constants/theme';
+import { Badge, type BadgeTone } from './ui/Badge';
+import { NeoButton } from './ui/NeoButton';
 
 interface JobDetailSheetProps {
   job: Job | null;
@@ -27,49 +42,69 @@ interface JobDetailSheetProps {
   onBookmark: () => void;
 }
 
-export const JobDetailSheet = ({
+/**
+ * Responsive quick-preview drawer (21st.dev pattern adapted natively):
+ * - Mobile: bottom sheet with reactive window height and safe-area padding.
+ * - Desktop / Tablet web: centered dialog with Escape-to-close support.
+ */
+export function JobDetailSheet({
   job,
   visible,
   onClose,
   onViewFull,
   isBookmarked,
   onBookmark,
-}: JobDetailSheetProps) => {
-  const slideAnim = React.useRef(new Animated.Value(SCREEN_HEIGHT)).current;
-  const backdropAnim = React.useRef(new Animated.Value(0)).current;
+}: JobDetailSheetProps) {
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const isDialog = width >= 768;
 
-  React.useEffect(() => {
-    if (visible) {
-      Animated.parallel([
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 65,
-          friction: 11,
-        }),
-        Animated.timing(backdropAnim, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(slideAnim, {
-          toValue: SCREEN_HEIGHT,
-          duration: 280,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropAnim, {
-          toValue: 0,
-          duration: 280,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [visible]);
+  const [anim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 220 : 180,
+      useNativeDriver: true,
+    }).start();
+  }, [visible, anim]);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [visible, onClose]);
 
   if (!job) return null;
+
+  const categoryColor =
+    ThemeColors.categories[job.category as keyof typeof ThemeColors.categories] ??
+    ThemeColors.surfaceSecondary;
+  const urgency = getDeadlineUrgency(job.lastDate);
+  const deadlineTone: BadgeTone =
+    urgency === 'critical'
+      ? 'urgent'
+      : urgency === 'warning'
+      ? 'warning'
+      : urgency === 'safe'
+      ? 'success'
+      : 'expired';
+  const hasPdf = isDirectPdfLink(job.notificationLink);
+  const showDistinctPdf =
+    Boolean(job.notificationLink) && job.notificationLink !== job.applyLink;
+
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [isDialog ? 24 : Math.min(height, 700), 0],
+  });
+
+  const scale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [isDialog ? 0.96 : 1, 1],
+  });
 
   return (
     <Modal
@@ -79,310 +114,384 @@ export const JobDetailSheet = ({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]} />
-      </TouchableWithoutFeedback>
+      <View style={[styles.overlay, isDialog && styles.overlayCentered]}>
+        <TouchableWithoutFeedback onPress={onClose}>
+          <Animated.View style={[styles.backdrop, { opacity: anim }]} />
+        </TouchableWithoutFeedback>
 
-      <Animated.View
-        style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}
-      >
-        <ScrollView showsVerticalScrollIndicator={false} style={styles.content}>
+        <Animated.View
+          style={[
+            styles.surface,
+            isDialog
+              ? [styles.dialog, { maxHeight: Math.max(420, height * 0.86) }]
+              : [
+                  styles.sheet,
+                  {
+                    maxHeight: Math.max(380, height * 0.88),
+                    paddingBottom: Math.max(insets.bottom, ThemeSpacing.md),
+                  },
+                ],
+            {
+              opacity: isDialog ? anim : 1,
+              transform: [{ translateY }, { scale }],
+            },
+          ]}
+        >
+          {/* Mobile handle indicator */}
+          {!isDialog ? <View style={styles.handle} /> : null}
+
           {/* Header */}
           <View style={styles.header}>
-            <Pressable onPress={onClose} hitSlop={10} style={styles.iconBtn}>
-              <Ionicons name="arrow-back" size={24} color="#000" />
-            </Pressable>
-            <View style={styles.headerPill}>
-              <Text style={styles.headerPillText}>{job.departmentShort}</Text>
-            </View>
-            <Pressable onPress={onBookmark} hitSlop={10} style={styles.iconBtn}>
-              <Ionicons
-                name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={22}
-                color="#000"
+            <View style={styles.headerLeft}>
+              <Badge
+                label={job.category === 'State' ? 'State PSC' : job.category}
+                tone="custom"
+                customBg={categoryColor}
               />
-            </Pressable>
-          </View>
-
-          {/* Title Box */}
-          <View style={[styles.cardBox, { backgroundColor: ThemeColors.primaryLight, marginBottom: ThemeSpacing.xl }]}>
-            <Text style={styles.title}>{job.title}</Text>
-            <Text style={styles.department}>{job.department}</Text>
-          </View>
-
-          {/* Key Stats Grid */}
-          <View style={styles.statsGrid}>
-            <StatCard
-              icon="people"
-              label="Posts"
-              value={job.totalPosts > 0 ? job.totalPosts.toLocaleString('en-IN') : 'Check'}
-            />
-            <StatCard
-              icon="time"
-              label="Deadline"
-              value={formatDeadline(job.lastDate)}
-            />
-            <StatCard
-              icon="calendar"
-              label="Age"
-              value={`${job.ageLimit.min}-${job.ageLimit.max === 999 ? 'N/A' : job.ageLimit.max}y`}
-            />
-            <StatCard
-              icon="wallet"
-              label="Fee"
-              value={job.applicationFee.general === 0 ? 'FREE' : `₹${job.applicationFee.general}`}
-            />
-          </View>
-
-          {/* Qualification */}
-          <View style={styles.section}>
-            <View style={[styles.cardBox, { backgroundColor: '#FFF' }]}>
-              <Text style={styles.sectionTitle}>Qualification</Text>
-              <Text style={styles.sectionBody}>{job.qualification}</Text>
+              <Badge label={formatDeadline(job.lastDate)} tone={deadlineTone} tabular />
             </View>
-          </View>
 
-          {/* Important Dates */}
-          <View style={styles.section}>
-            <View style={[styles.cardBox, { backgroundColor: '#FFF' }]}>
-              <Text style={styles.sectionTitle}>Important Dates</Text>
-              {job.importantDates.map((d, i) => (
-                <View {...{ key: i }} style={[styles.dateRow, i === job.importantDates.length - 1 && { borderBottomWidth: 0 }]}>
-                  <Text style={styles.dateLabel}>{d.label}</Text>
-                  <Text style={styles.dateValue}>
-                    {new Date(d.date).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Action Buttons */}
-          <View style={styles.actions}>
-            <Pressable style={styles.viewFullBtn} onPress={onViewFull}>
-              <Text style={styles.viewFullBtnText}>Details</Text>
-            </Pressable>
-
-            {job.applyLink && (
+            <View style={styles.headerActions}>
               <Pressable
-                style={styles.applyBtn}
-                onPress={() => Linking.openURL(job.applyLink!)}
+                onPress={onBookmark}
+                accessibilityRole="button"
+                accessibilityLabel={isBookmarked ? 'Remove bookmark' : 'Save job'}
+                style={[styles.iconBtn, isBookmarked && styles.iconBtnActive]}
+                hitSlop={8}
               >
-                <Text style={styles.applyBtnText}>Apply Now</Text>
+                <Ionicons
+                  name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  size={19}
+                  color={ThemeColors.textPrimary}
+                />
               </Pressable>
-            )}
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close preview"
+                style={styles.iconBtn}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={20} color={ThemeColors.textPrimary} />
+              </Pressable>
+            </View>
           </View>
-          <View style={{ height: 40 }} />
-        </ScrollView>
-      </Animated.View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
+            {/* Title Hero Block */}
+            <View style={[styles.heroBlock, { backgroundColor: categoryColor }]}>
+              <Text style={styles.title}>{cleanDisplayText(job.title)}</Text>
+              <View style={styles.orgRow}>
+                <Ionicons name="business-outline" size={15} color={ThemeColors.textPrimary} />
+                <Text style={styles.department}>{cleanDisplayText(job.department)}</Text>
+              </View>
+            </View>
+
+            {/* Key Stats 2x2 */}
+            <View style={styles.statsGrid}>
+              <StatTile
+                icon="people-outline"
+                label="Total Posts"
+                value={job.totalPosts > 0 ? job.totalPosts.toLocaleString('en-IN') : 'See notice'}
+              />
+              <StatTile
+                icon="calendar-outline"
+                label="Last Date"
+                value={formatIndianDate(job.lastDate)}
+              />
+              <StatTile
+                icon="hourglass-outline"
+                label="Age Limit"
+                value={`${job.ageLimit.min}–${job.ageLimit.max === 999 ? 'No limit' : `${job.ageLimit.max} yrs`}`}
+              />
+              <StatTile
+                icon="wallet-outline"
+                label="Gen. Fee"
+                value={job.applicationFee.general === 0 ? 'Free' : `₹${job.applicationFee.general}`}
+              />
+            </View>
+
+            {/* Qualification */}
+            <View style={styles.infoBox}>
+              <Text style={styles.sectionTitle}>Qualification</Text>
+              <Text style={styles.sectionBody}>{cleanDisplayText(job.qualification)}</Text>
+            </View>
+
+            {/* Important Dates (top 4) */}
+            {job.importantDates.length > 0 ? (
+              <View style={styles.infoBox}>
+                <Text style={styles.sectionTitle}>Key Dates</Text>
+                {job.importantDates.slice(0, 4).map((d, i) => (
+                  <View
+                    key={`${d.label}-${i}`}
+                    style={[
+                      styles.dateRow,
+                      i < Math.min(job.importantDates.length, 4) - 1 && styles.dateRowBorder,
+                    ]}
+                  >
+                    <Text style={styles.dateLabel}>{cleanDisplayText(d.label)}</Text>
+                    <Text style={[styles.dateValue, ThemeFonts.tabular]}>
+                      {formatIndianDate(d.date)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {/* Actions Footer — clearly separates Official PDF from Apply Online */}
+          <View style={styles.footer}>
+            <NeoButton
+              label="Full Details"
+              onPress={onViewFull}
+              variant="secondary"
+              iconRight="arrow-forward"
+              style={styles.footerBtn}
+            />
+            {showDistinctPdf ? (
+              <NeoButton
+                label={hasPdf ? 'PDF' : 'Notice'}
+                onPress={() => openExternalLink(job.notificationLink)}
+                variant="info"
+                icon="document-text-outline"
+              />
+            ) : null}
+            {job.applyLink ? (
+              <NeoButton
+                label="Apply Online"
+                onPress={() => openExternalLink(job.applyLink)}
+                variant="primary"
+                icon="open-outline"
+                style={styles.footerBtnPrimary}
+              />
+            ) : null}
+          </View>
+        </Animated.View>
+      </View>
     </Modal>
   );
-};
+}
 
-const StatCard = ({
+function StatTile({
   icon,
   label,
   value,
 }: {
-  icon: any;
+  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
-}) => (
-  <View style={statStyles.card}>
-    <Ionicons name={icon} size={20} color="#000" />
-    <View style={statStyles.textWrap}>
-      <Text style={statStyles.label}>{label}</Text>
-      <Text style={statStyles.value} numberOfLines={1}>{value}</Text>
+}) {
+  return (
+    <View style={statStyles.card}>
+      <View style={statStyles.labelRow}>
+        <Ionicons name={icon} size={14} color={ThemeColors.textMuted} />
+        <Text style={statStyles.label}>{label}</Text>
+      </View>
+      <Text style={[statStyles.value, ThemeFonts.tabular]} numberOfLines={1}>
+        {value}
+      </Text>
     </View>
-  </View>
-);
+  );
+}
 
 const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  overlayCentered: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: ThemeSpacing.xl,
+  },
   backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(23, 23, 23, 0.45)',
+  },
+  surface: {
+    backgroundColor: ThemeColors.background,
+    borderColor: ThemeColors.border,
+    overflow: 'hidden',
   },
   sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: ThemeColors.accentSecondary,
     borderTopLeftRadius: ThemeBorderRadius.xxl,
     borderTopRightRadius: ThemeBorderRadius.xxl,
-    borderWidth: 3,
-    borderColor: '#000',
-    borderBottomWidth: 0,
-    maxHeight: SCREEN_HEIGHT * 0.9,
-    paddingTop: ThemeSpacing.lg,
+    borderTopWidth: ThemeBorderWidth.strong,
+    borderLeftWidth: ThemeBorderWidth.default,
+    borderRightWidth: ThemeBorderWidth.default,
     ...ThemeShadow.sheet,
+  },
+  dialog: {
+    width: '100%',
+    maxWidth: 620,
+    borderRadius: ThemeBorderRadius.xl,
+    borderWidth: ThemeBorderWidth.strong,
+    ...ThemeShadow.cardHover,
+  },
+  handle: {
+    width: 44,
+    height: 4,
+    borderRadius: ThemeBorderRadius.full,
+    backgroundColor: ThemeColors.border,
+    alignSelf: 'center',
+    marginTop: ThemeSpacing.sm + 2,
+    opacity: 0.35,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: ThemeSpacing.xl,
+    gap: ThemeSpacing.sm,
+    paddingHorizontal: ThemeSpacing.lg,
+    paddingTop: ThemeSpacing.md,
+    paddingBottom: ThemeSpacing.sm,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: ThemeSpacing.xs + 2,
+    flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    gap: ThemeSpacing.xs + 2,
   },
   iconBtn: {
-    width: 44,
-    height: 44,
-    backgroundColor: '#FFF',
-    borderWidth: 2,
-    borderColor: '#000',
-    borderRadius: ThemeBorderRadius.full,
+    width: 40,
+    height: 40,
+    borderRadius: ThemeBorderRadius.sm,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    ...ThemeShadow.button,
   },
-  headerPill: {
-    backgroundColor: '#FFF',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: ThemeBorderRadius.full,
-    borderWidth: 2,
-    borderColor: '#000',
-    ...ThemeShadow.button,
+  iconBtnActive: {
+    backgroundColor: ThemeColors.primaryLight,
   },
-  headerPillText: {
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '800',
-    color: '#000',
-  },
-  content: { 
+  scrollContent: {
     paddingHorizontal: ThemeSpacing.lg,
+    paddingTop: ThemeSpacing.xs,
+    paddingBottom: ThemeSpacing.lg,
+    gap: ThemeSpacing.md,
   },
-  cardBox: {
-    borderRadius: ThemeBorderRadius.xl,
+  heroBlock: {
+    borderRadius: ThemeBorderRadius.lg,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
     padding: ThemeSpacing.lg,
-    borderWidth: 2,
-    borderColor: '#000',
-    ...ThemeShadow.card,
-    elevation: 4,
+    gap: ThemeSpacing.xs + 2,
   },
   title: {
-    color: ThemeColors.textPrimary,
+    fontFamily: ThemeFonts.display,
     fontSize: ThemeFonts.sizes.xl,
-    fontWeight: '900',
-    lineHeight: 28,
-    marginBottom: 8,
+    lineHeight: ThemeFonts.lineHeights.xl,
+    color: ThemeColors.textPrimary,
+    letterSpacing: -0.4,
+  },
+  orgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   department: {
-    color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '700',
+    fontFamily: ThemeFonts.semiBold,
+    fontSize: ThemeFonts.sizes.sm,
+    color: ThemeColors.textPrimary,
+    flex: 1,
   },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: ThemeSpacing.md,
-    marginBottom: ThemeSpacing.xl,
+    gap: ThemeSpacing.sm,
   },
-  section: {
-    marginBottom: ThemeSpacing.xl,
+  infoBox: {
+    backgroundColor: ThemeColors.surface,
+    borderRadius: ThemeBorderRadius.md,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
+    padding: ThemeSpacing.md,
   },
   sectionTitle: {
+    fontFamily: ThemeFonts.display,
+    fontSize: ThemeFonts.sizes.md,
     color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.lg,
-    fontWeight: '900',
-    marginBottom: ThemeSpacing.md,
+    marginBottom: ThemeSpacing.xs + 2,
   },
   sectionBody: {
+    fontFamily: ThemeFonts.medium,
+    fontSize: ThemeFonts.sizes.sm,
+    lineHeight: 20,
     color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.md,
-    lineHeight: 24,
-    fontWeight: '600',
   },
   dateRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 2,
-    borderBottomColor: '#000',
+    alignItems: 'center',
+    paddingVertical: ThemeSpacing.sm,
+    gap: ThemeSpacing.md,
+  },
+  dateRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: ThemeColors.borderSubtle,
   },
   dateLabel: {
+    fontFamily: ThemeFonts.medium,
+    fontSize: ThemeFonts.sizes.sm,
     color: ThemeColors.textSecondary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '700',
     flex: 1,
   },
   dateValue: {
+    fontFamily: ThemeFonts.bold,
+    fontSize: ThemeFonts.sizes.sm,
     color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '900',
   },
-  actions: {
+  footer: {
     flexDirection: 'row',
-    gap: ThemeSpacing.lg,
-    marginTop: ThemeSpacing.sm,
+    alignItems: 'center',
+    gap: ThemeSpacing.sm,
+    paddingHorizontal: ThemeSpacing.lg,
+    paddingVertical: ThemeSpacing.md,
+    borderTopWidth: ThemeBorderWidth.default,
+    borderTopColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
   },
-  viewFullBtn: {
+  footerBtn: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFF',
-    borderWidth: 2,
-    borderColor: '#000',
-    borderRadius: ThemeBorderRadius.full,
-    paddingVertical: 16,
-    ...ThemeShadow.button,
   },
-  viewFullBtnText: {
-    color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '900',
-  },
-  applyBtn: {
-    flex: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: ThemeColors.primary,
-    borderWidth: 2,
-    borderColor: '#000',
-    borderRadius: ThemeBorderRadius.full,
-    paddingVertical: 16,
-    ...ThemeShadow.button,
-  },
-  applyBtnText: {
-    color: '#000',
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '900',
+  footerBtnPrimary: {
+    flex: 1.2,
   },
 });
 
 const statStyles = StyleSheet.create({
   card: {
-    width: '47%',
-    backgroundColor: '#FFF',
-    borderRadius: ThemeBorderRadius.lg,
+    flexBasis: '48%',
+    flexGrow: 1,
+    backgroundColor: ThemeColors.surface,
+    borderRadius: ThemeBorderRadius.md,
+    borderWidth: ThemeBorderWidth.default,
+    borderColor: ThemeColors.border,
     padding: ThemeSpacing.md,
-    borderWidth: 2,
-    borderColor: '#000',
+    gap: 4,
+  },
+  labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    ...ThemeShadow.button,
-    elevation: 3,
-  },
-  textWrap: {
-    flex: 1,
+    gap: 5,
   },
   label: {
-    color: ThemeColors.textSecondary,
-    fontSize: 12,
-    fontWeight: '800',
-    marginBottom: 2,
+    fontFamily: ThemeFonts.semiBold,
+    fontSize: 11,
+    color: ThemeColors.textMuted,
   },
   value: {
+    fontFamily: ThemeFonts.display,
+    fontSize: ThemeFonts.sizes.md,
     color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '900',
   },
 });

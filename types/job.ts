@@ -44,8 +44,13 @@ export interface Job {
   location?: string;
 }
 
+export type JobSortBy = 'deadline' | 'newest' | 'posts';
+
 export type JobFilter = {
   category: CategoryKey;
   status: JobTabKey;
   searchQuery: string;
+  includeExpired?: boolean;
+  organization?: string;
+  sortBy?: JobSortBy;
 };

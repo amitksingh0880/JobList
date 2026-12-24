@@ -1,48 +1,63 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  SafeAreaView,
   FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { JobCard } from '../../components/JobCard';
 import { JobDetailSheet } from '../../components/JobDetailSheet';
 import { EmptyState } from '../../components/EmptyState';
+import { AppHeader } from '../../components/ui/AppHeader';
+import { ProcessTrackIllustration } from '../../components/illustrations/HairlineIllustrations';
 import { useJobs } from '../../hooks/useJobs';
 import { useBookmarks } from '../../hooks/useBookmarks';
+import { useResponsive } from '../../hooks/useResponsive';
+import { getCategoryCounts, getTopOrganizations } from '../../services/jobsService';
 import { JOB_CATEGORIES } from '../../constants/categories';
-import { ThemeColors, ThemeSpacing, ThemeFonts, ThemeBorderRadius, ThemeShadow } from '../../constants/theme';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeFonts,
+  ThemeLayout,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../../constants/theme';
 import type { Job } from '../../types/job';
 import type { CategoryKey } from '../../constants/theme';
 
 export default function CategoriesScreen() {
   const router = useRouter();
+  const { isDesktop, isTablet, jobGridColumns } = useResponsive();
   const { allJobs, filter, setCategory } = useJobs();
   const { isBookmarked, toggleBookmark } = useBookmarks();
 
-  const [selectedJob, setSelectedJob] = React.useState<Job | null>(null);
-  const [sheetVisible, setSheetVisible] = React.useState(false);
+  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [selectedOrg, setSelectedOrg] = useState<string | null>(null);
 
   const activeCat = filter.category;
+  const catCounts = useMemo(() => getCategoryCounts(allJobs), [allJobs]);
+  const topOrgs = useMemo(() => getTopOrganizations(allJobs, 8), [allJobs]);
 
-  // Jobs for selected category
-  const filteredForCat = activeCat === 'All'
-    ? allJobs
-    : allJobs.filter((j) => j.category === activeCat);
-
-  // Category job counts
-  const catCounts = React.useMemo(() => {
-    const counts: Partial<Record<CategoryKey, number>> = {};
-    allJobs.forEach((job) => {
-      counts[job.category] = (counts[job.category] || 0) + 1;
+  const filteredJobs = useMemo(() => {
+    return allJobs.filter((job) => {
+      const catMatch = activeCat === 'All' || job.category === activeCat;
+      const orgMatch =
+        !selectedOrg ||
+        job.departmentShort.toLowerCase() === selectedOrg.toLowerCase() ||
+        job.department.toLowerCase().includes(selectedOrg.toLowerCase());
+      return catMatch && orgMatch;
     });
-    return counts;
-  }, [allJobs]);
+  }, [allJobs, activeCat, selectedOrg]);
+
+  const horizontalPadding = isDesktop ? ThemeSpacing.xl : ThemeSpacing.lg;
 
   const handleJobPress = (job: Job) => {
     setSelectedJob(job);
@@ -50,105 +65,167 @@ export default function CategoriesScreen() {
   };
 
   const handleViewFull = () => {
-    if (selectedJob) {
-      setSheetVisible(false);
-      setTimeout(() => router.push(`/job/${selectedJob.id}`), 150);
-    }
+    if (!selectedJob) return;
+    const id = selectedJob.id;
+    setSheetVisible(false);
+    setTimeout(() => router.push(`/job/${id}`), 120);
   };
 
-  const renderJobItem = ({ item }: { item: Job }) => (
-    <JobCard
-      job={item}
-      isBookmarked={isBookmarked(item.id)}
-      onPress={() => handleJobPress(item)}
-      onBookmark={() => toggleBookmark(item.id)}
-    />
+  const handleSelectCategory = (key: CategoryKey) => {
+    setSelectedOrg(null);
+    setCategory(activeCat === key ? 'All' : key);
+  };
+
+  const categoriesOnly = JOB_CATEGORIES.filter((c) => c.key !== 'All');
+
+  const headerContent = (
+    <View style={styles.headerBlock}>
+      <AppHeader
+        title="Explore Categories"
+        subtitle="Browse recruitments by exam body, sector, or top department."
+        right={isDesktop ? <ProcessTrackIllustration size={82} /> : undefined}
+      />
+
+      {/* Distinct pastel category explorer tiles */}
+      <View style={styles.categoryGrid}>
+        {categoriesOnly.map((cat) => {
+          const isActive = activeCat === cat.key;
+          const count = catCounts[cat.key] || 0;
+          return (
+            <Pressable
+              key={cat.key}
+              onPress={() => handleSelectCategory(cat.key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={`${cat.label}, ${count} listings`}
+              style={({ pressed, hovered }: any) => [
+                styles.catCard,
+                isDesktop || isTablet ? styles.catCardWide : styles.catCardMobile,
+                { backgroundColor: isActive ? cat.color : ThemeColors.surface },
+                isActive && !pressed && ThemeShadow.card,
+                !isActive && !pressed && ThemeShadow.xs,
+                hovered && !isActive && styles.catCardHover,
+                pressed && styles.catCardPressed,
+                Platform.OS === 'web' &&
+                  ({ cursor: 'pointer', transition: 'transform 120ms ease, box-shadow 120ms ease' } as any),
+              ]}
+            >
+              <View style={styles.catTop}>
+                <View style={[styles.catIconWrap, { backgroundColor: isActive ? ThemeColors.surface : cat.color }]}>
+                  <Ionicons name={cat.iconName as any} size={18} color={ThemeColors.textPrimary} />
+                </View>
+                <View style={[styles.countChip, isActive && styles.countChipActive]}>
+                  <Text style={[styles.countChipText, ThemeFonts.tabular]}>{count}</Text>
+                </View>
+              </View>
+
+              <Text style={styles.catTitle}>{cat.label}</Text>
+              <Text style={styles.catDesc} numberOfLines={2}>
+                {cat.description}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Top Recruiting Organizations quick filter */}
+      {topOrgs.length > 0 ? (
+        <View style={styles.orgsSection}>
+          <Text style={styles.orgsLabel}>Top Recruiting Bodies</Text>
+          <View style={styles.orgsWrap}>
+            {topOrgs.map((org) => {
+              const active = selectedOrg === org.name;
+              return (
+                <Pressable
+                  key={org.name}
+                  onPress={() => setSelectedOrg(active ? null : org.name)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => [
+                    styles.orgChip,
+                    active && styles.orgChipActive,
+                    pressed && { opacity: 0.85 },
+                    Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+                  ]}
+                >
+                  <Text style={[styles.orgChipText, active && styles.orgChipTextActive]}>
+                    {org.name}
+                  </Text>
+                  <Text style={[styles.orgChipCount, ThemeFonts.tabular, active && styles.orgChipCountActive]}>
+                    {org.count}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Section bar */}
+      <View style={styles.listHeader}>
+        <Text style={styles.listTitle}>
+          {selectedOrg
+            ? `${selectedOrg} Listings`
+            : activeCat === 'All'
+            ? 'All Recruitments'
+            : `${activeCat === 'State' ? 'State PSC' : activeCat} Recruitments`}
+          <Text style={[styles.listCount, ThemeFonts.tabular]}>  ({filteredJobs.length})</Text>
+        </Text>
+        {activeCat !== 'All' || selectedOrg ? (
+          <Pressable
+            onPress={() => {
+              setCategory('All');
+              setSelectedOrg(null);
+            }}
+            accessibilityRole="button"
+            style={styles.clearBtn}
+          >
+            <Text style={styles.clearBtnText}>Clear filter</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Browse Categories</Text>
-          <Text style={styles.subtitle}>Filter by exam type or department</Text>
-        </View>
-
-        {/* Category Grid */}
-        <View style={styles.categoryGrid}>
-          {JOB_CATEGORIES.filter((c) => c.key !== 'All').map((cat) => {
-            const isActive = activeCat === cat.key;
-            return (
-              <Pressable
-                key={cat.key}
-                style={[
-                  styles.categoryCard,
-                  {
-                    backgroundColor: isActive ? cat.color : '#FFF',
-                  },
-                  isActive && ThemeShadow.button,
-                ]}
-                onPress={() => setCategory(cat.key as CategoryKey)}
-              >
-                <Ionicons
-                  name={cat.iconName as any}
-                  size={20}
-                  color="#000"
-                  style={{ marginBottom: 2 }}
-                />
-                <Text style={styles.catLabel}>
-                  {cat.label}
-                </Text>
-                <View
-                  style={[
-                    styles.catCount,
-                    { backgroundColor: isActive ? 'rgba(0,0,0,0.12)' : '#F0F0F0' },
-                  ]}
-                >
-                  <Text style={styles.catCountText}>
-                    {catCounts[cat.key as Exclude<CategoryKey, 'All'>] || 0}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Divider */}
-        <View style={styles.divider} />
-
-        {/* Jobs for selected category */}
-        <View style={styles.listHeader}>
-          <Text style={styles.listTitle}>
-            {activeCat === 'All' ? 'All Jobs' : `${activeCat} Jobs`}{' '}
-            <Text style={styles.listCount}>({filteredForCat.length})</Text>
-          </Text>
-          <Pressable
-            onPress={() => setCategory('All')}
-            style={styles.clearBtn}
-          >
-            {activeCat !== 'All' && (
-              <Text style={styles.clearBtnText}>Clear</Text>
-            )}
-          </Pressable>
-        </View>
-
-        {filteredForCat.length === 0 ? (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <FlatList
+        key={`explore-cols-${jobGridColumns}`}
+        data={filteredJobs}
+        numColumns={jobGridColumns}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={headerContent}
+        ListEmptyComponent={
           <EmptyState
-            icon="briefcase-outline"
-            title="No Jobs in this Category"
-            subtitle="Check back later or browse other categories."
+            variant="category"
+            title="No jobs in this filter"
+            subtitle="Clear your category or organization selection to view all indexed notices."
+            actionLabel="Show All Jobs"
+            onAction={() => {
+              setCategory('All');
+              setSelectedOrg(null);
+            }}
           />
-        ) : (
-          <FlatList
-            data={filteredForCat}
-            renderItem={renderJobItem}
-            keyExtractor={(item) => item.id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.listContent}
-          />
+        }
+        columnWrapperStyle={jobGridColumns > 1 ? styles.columnWrapper : undefined}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingHorizontal: horizontalPadding },
+          filteredJobs.length === 0 && styles.listContentEmpty,
+        ]}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <View style={jobGridColumns > 1 ? styles.gridCol : styles.singleCol}>
+            <JobCard
+              job={item}
+              isBookmarked={isBookmarked(item.id)}
+              onPress={() => handleJobPress(item)}
+              onBookmark={() => toggleBookmark(item.id)}
+              showStatusBadge
+            />
+          </View>
         )}
-      </View>
+      />
 
       <JobDetailSheet
         job={selectedJob}
@@ -167,95 +244,169 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: ThemeColors.background,
   },
-  container: {
-    flex: 1,
+  listContent: {
+    width: '100%',
+    maxWidth: ThemeLayout.contentMaxWidth,
+    alignSelf: 'center',
+    paddingBottom: ThemeSpacing.xxl,
   },
-  header: {
-    paddingHorizontal: ThemeSpacing.lg,
-    paddingTop: ThemeSpacing.lg,
-    paddingBottom: ThemeSpacing.md,
+  listContentEmpty: {
+    flexGrow: 1,
   },
-  title: {
-    color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.xxl,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: ThemeColors.textMuted,
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '500',
-    marginTop: 2,
+  headerBlock: {
+    gap: ThemeSpacing.lg,
+    marginBottom: ThemeSpacing.md,
   },
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: ThemeSpacing.md,
-    gap: ThemeSpacing.xs,
-    paddingBottom: ThemeSpacing.sm,
+    gap: ThemeSpacing.md,
   },
-  categoryCard: {
-    flexBasis: '29%',
-    flexGrow: 1,
-    backgroundColor: ThemeColors.surface,
-    borderWidth: 2,
+  catCard: {
+    borderRadius: ThemeBorderRadius.lg,
+    borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    borderRadius: ThemeBorderRadius.md,
-    padding: ThemeSpacing.sm,
+    padding: ThemeSpacing.md,
+    gap: 6,
+  },
+  catCardMobile: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  catCardWide: {
+    flexBasis: '23%',
+    flexGrow: 1,
+    minWidth: 180,
+  },
+  catCardHover: {
+    transform: [{ translateX: -1 }, { translateY: -2 }],
+  },
+  catCardPressed: {
+    transform: [{ translateX: 2 }, { translateY: 2 }],
+  },
+  catTop: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 6, // space for offset shadow
+    justifyContent: 'space-between',
+    marginBottom: 2,
   },
-  catLabel: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#000',
-    textAlign: 'center',
+  catIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: ThemeBorderRadius.sm,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  catCount: {
+  countChip: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: ThemeBorderRadius.full,
-    borderWidth: 1,
-    borderColor: '#000',
-    marginTop: 4,
+    backgroundColor: ThemeColors.surfaceSecondary,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
   },
-  catCountText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#000',
+  countChipActive: {
+    backgroundColor: ThemeColors.surface,
   },
-  divider: {
-    height: 1,
-    backgroundColor: ThemeColors.border,
-    marginHorizontal: ThemeSpacing.lg,
-    marginVertical: ThemeSpacing.sm,
+  countChipText: {
+    fontFamily: ThemeFonts.display,
+    fontSize: 12,
+    color: ThemeColors.textPrimary,
+  },
+  catTitle: {
+    fontFamily: ThemeFonts.display,
+    fontSize: ThemeFonts.sizes.md,
+    color: ThemeColors.textPrimary,
+  },
+  catDesc: {
+    fontFamily: ThemeFonts.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: ThemeColors.textSecondary,
+  },
+  orgsSection: {
+    gap: ThemeSpacing.sm,
+  },
+  orgsLabel: {
+    fontFamily: ThemeFonts.bold,
+    fontSize: ThemeFonts.sizes.sm,
+    color: ThemeColors.textPrimary,
+  },
+  orgsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: ThemeSpacing.xs + 2,
+  },
+  orgChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: ThemeBorderRadius.full,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
+    minHeight: 36,
+  },
+  orgChipActive: {
+    backgroundColor: ThemeColors.textPrimary,
+  },
+  orgChipText: {
+    fontFamily: ThemeFonts.semiBold,
+    fontSize: 12,
+    color: ThemeColors.textPrimary,
+  },
+  orgChipTextActive: {
+    color: ThemeColors.textInverse,
+  },
+  orgChipCount: {
+    fontFamily: ThemeFonts.bold,
+    fontSize: 11,
+    color: ThemeColors.textMuted,
+  },
+  orgChipCountActive: {
+    color: ThemeColors.primaryLight,
   },
   listHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: ThemeSpacing.lg,
-    marginBottom: ThemeSpacing.xs,
+    paddingTop: ThemeSpacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: ThemeColors.borderSubtle,
   },
   listTitle: {
+    fontFamily: ThemeFonts.display,
+    fontSize: ThemeFonts.sizes.lg,
     color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '700',
   },
   listCount: {
+    fontFamily: ThemeFonts.medium,
     color: ThemeColors.textMuted,
-    fontWeight: '500',
+    fontSize: ThemeFonts.sizes.md,
   },
   clearBtn: {
     paddingHorizontal: ThemeSpacing.sm,
-    paddingVertical: 4,
+    paddingVertical: 6,
   },
   clearBtnText: {
-    color: ThemeColors.primary,
-    fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '600',
+    fontFamily: ThemeFonts.bold,
+    fontSize: ThemeFonts.sizes.xs,
+    color: ThemeColors.dangerText,
+    textDecorationLine: 'underline',
   },
-  listContent: {
-    paddingBottom: ThemeSpacing.xxl,
+  columnWrapper: {
+    gap: ThemeSpacing.md,
+    marginBottom: ThemeSpacing.md,
+  },
+  gridCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  singleCol: {
+    marginBottom: ThemeSpacing.md,
   },
 });

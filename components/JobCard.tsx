@@ -1,212 +1,350 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
+  Platform,
   Pressable,
-  Animated,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
-import type { Job } from '../types/job';
-import { getDaysUntilDeadline, formatDeadline, getDeadlineUrgency } from '../services/jobsService';
-import { ThemeColors, ThemeBorderRadius, ThemeSpacing, ThemeFonts, ThemeShadow } from '../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
+import type { Job } from '../types/job';
+import {
+  cleanDisplayText,
+  formatDeadline,
+  formatSalaryShort,
+  getDeadlineUrgency,
+  isDirectPdfLink,
+} from '../services/jobsService';
+import {
+  ThemeBorderRadius,
+  ThemeBorderWidth,
+  ThemeColors,
+  ThemeFonts,
+  ThemeShadow,
+  ThemeSpacing,
+} from '../constants/theme';
+import { Badge, type BadgeTone } from './ui/Badge';
 
 interface JobCardProps {
   job: Job;
   isBookmarked: boolean;
   onPress: () => void;
   onBookmark: () => void;
+  showStatusBadge?: boolean;
+  compact?: boolean;
 }
 
-export const JobCard = ({
+const STATUS_LABEL: Record<Job['status'], { label: string; tone: BadgeTone }> = {
+  latest: { label: 'Recruitment', tone: 'info' },
+  results: { label: 'Result', tone: 'success' },
+  admit_card: { label: 'Admit Card', tone: 'warning' },
+  answer_key: { label: 'Answer Key', tone: 'neutral' },
+};
+
+/**
+ * High-scannability recruitment listing card (~2-second scan).
+ * Replaces double-nested bordered boxes with a single crisp card, pastel category stripe,
+ * clear semantic deadline emphasis, and tactile hover/press states.
+ */
+export function JobCard({
   job,
   isBookmarked,
   onPress,
   onBookmark,
-}: JobCardProps) => {
-  const scaleAnim = React.useRef(new Animated.Value(1)).current;
+  showStatusBadge = false,
+  compact = false,
+}: JobCardProps) {
+  const [cardHovered, setCardHovered] = useState(false);
+  const [cardPressed, setCardPressed] = useState(false);
+
   const urgency = getDeadlineUrgency(job.lastDate);
   const deadlineText = formatDeadline(job.lastDate);
+  const categoryColor =
+    ThemeColors.categories[job.category as keyof typeof ThemeColors.categories] ??
+    ThemeColors.surfaceSecondary;
+  const displayTitle = cleanDisplayText(job.title);
+  const shortSalary = formatSalaryShort(job.salary);
+  const hasPdf = isDirectPdfLink(job.notificationLink);
 
-  const deadlineColors: Record<string, string> = {
-    expired: ThemeColors.textMuted,
-    critical: ThemeColors.danger,
-    warning: ThemeColors.warning,
-    safe: ThemeColors.success,
-  };
+  const deadlineTone: BadgeTone =
+    urgency === 'critical'
+      ? 'urgent'
+      : urgency === 'warning'
+      ? 'warning'
+      : urgency === 'safe'
+      ? 'success'
+      : 'expired';
 
-  const categoryColor = ThemeColors.categories[job.category as keyof typeof ThemeColors.categories] ?? ThemeColors.surface;
+  const deadlineIcon: keyof typeof Ionicons.glyphMap =
+    urgency === 'critical'
+      ? 'flame-outline'
+      : urgency === 'warning'
+      ? 'time-outline'
+      : urgency === 'safe'
+      ? 'calendar-outline'
+      : 'alert-circle-outline';
 
-  const handlePressIn = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 0.96,
-      useNativeDriver: true,
-      tension: 300,
-      friction: 20,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-      tension: 300,
-      friction: 20,
-    }).start();
-  };
+  const statusMeta = STATUS_LABEL[job.status];
 
   return (
-    <Animated.View style={[styles.cardWrapper, { transform: [{ scale: scaleAnim }] }]}>
-      <Pressable
-        style={[styles.card, { backgroundColor: categoryColor }]}
-        onPress={onPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-      >
-        {/* Inner white content block to mimic the "Rooms" UI */}
-        <View style={styles.cardInner}>
-          <View style={styles.topRow}>
-            <View style={styles.badgeWrapper}>
-              {job.isNew && (
-                <View style={[styles.badge, { backgroundColor: ThemeColors.success }]}>
-                  <Text style={styles.badgeText}>NEW</Text>
-                </View>
-              )}
-              {job.isUrgent && (
-                <View style={[styles.badge, { backgroundColor: ThemeColors.danger }]}>
-                  <Ionicons name="flame" size={10} color="#000" />
-                  <Text style={styles.badgeText}>URGENT</Text>
-                </View>
-              )}
-            </View>
+    <View
+      style={[
+        styles.card,
+        urgency === 'expired' && styles.cardExpired,
+        !cardPressed && (cardHovered ? ThemeShadow.card : ThemeShadow.xs),
+        cardHovered && !cardPressed && styles.cardHovered,
+        cardPressed && styles.cardPressed,
+        Platform.OS === 'web' &&
+          ({ transition: 'transform 120ms ease, box-shadow 120ms ease' } as any),
+      ]}
+    >
+      {/* Category pastel identity rail */}
+      <View style={[styles.accentStripe, { backgroundColor: categoryColor }]} />
 
-            <Pressable onPress={onBookmark} hitSlop={12} style={styles.bookmarkBtn}>
-              <Ionicons
-                name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={22}
-                color={ThemeColors.textPrimary}
-              />
-            </Pressable>
-          </View>
+      <View style={[styles.body, compact && styles.bodyCompact]}>
+        {/* Row 1: Category + Signals + Bookmark (sibling buttons — no nested <button>) */}
+        <View style={styles.topRow}>
+          <Pressable
+            onPress={onPress}
+            onHoverIn={() => setCardHovered(true)}
+            onHoverOut={() => setCardHovered(false)}
+            onPressIn={() => setCardPressed(true)}
+            onPressOut={() => setCardPressed(false)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${displayTitle}`}
+            style={[
+              styles.badgeGroup,
+              Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+            ]}
+          >
+            <Badge
+              label={job.category === 'State' ? 'State PSC' : job.category}
+              tone="custom"
+              customBg={categoryColor}
+              customText={ThemeColors.textPrimary}
+            />
+            {showStatusBadge ? <Badge label={statusMeta.label} tone={statusMeta.tone} /> : null}
+            {job.isNew && urgency !== 'expired' ? <Badge label="New" tone="new" /> : null}
+            {job.isUrgent && urgency !== 'expired' ? (
+              <Badge label="Closing Soon" tone="urgent" icon="flame-outline" />
+            ) : null}
+          </Pressable>
 
-          <Text style={styles.jobTitle} numberOfLines={2}>
-            {job.title}
-          </Text>
-          
-          <Text style={styles.departmentText} numberOfLines={1}>
-            {job.department}
-          </Text>
+          <Pressable
+            onPress={onBookmark}
+            onHoverIn={() => setCardHovered(true)}
+            onHoverOut={() => setCardHovered(false)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={isBookmarked ? `Remove ${displayTitle} from saved` : `Save ${displayTitle}`}
+            accessibilityState={{ selected: isBookmarked }}
+            style={({ pressed, hovered }: any) => [
+              styles.bookmarkBtn,
+              isBookmarked && styles.bookmarkBtnActive,
+              hovered && styles.bookmarkBtnHover,
+              pressed && styles.bookmarkBtnPressed,
+              Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+            ]}
+          >
+            <Ionicons
+              name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+              size={18}
+              color={ThemeColors.textPrimary}
+            />
+          </Pressable>
         </View>
 
-        {/* Bottom row directly on the colored card bg */}
-        <View style={styles.bottomRow}>
-          {job.totalPosts > 0 && (
-            <View style={styles.pill}>
-              <Text style={styles.pillText}>{job.totalPosts.toLocaleString('en-IN')} Posts</Text>
+        {/* Primary clickable body (title, org, metrics, deadline) */}
+        <Pressable
+          onPress={onPress}
+          onHoverIn={() => setCardHovered(true)}
+          onHoverOut={() => setCardHovered(false)}
+          onPressIn={() => setCardPressed(true)}
+          onPressOut={() => setCardPressed(false)}
+          accessibilityRole="button"
+          accessibilityLabel={`${displayTitle}, ${job.department}, ${deadlineText}`}
+          style={[
+            styles.mainPressable,
+            Platform.OS === 'web' && ({ cursor: 'pointer' } as any),
+          ]}
+        >
+          {/* Row 2: Title + Recruiting Organization */}
+          <View style={styles.titleBlock}>
+            <Text style={[styles.title, compact && styles.titleCompact]} numberOfLines={2}>
+              {displayTitle}
+            </Text>
+            <View style={styles.orgRow}>
+              <Ionicons name="business-outline" size={14} color={ThemeColors.textMuted} />
+              <Text style={styles.orgText} numberOfLines={1}>
+                {cleanDisplayText(job.department)}
+              </Text>
             </View>
-          )}
-
-          {job.salary && (
-            <View style={styles.pill}>
-              <Text style={styles.pillText} numberOfLines={1}>{job.salary.split('–')[0].replace('₹', '').trim()}</Text>
-            </View>
-          )}
-
-          <View style={[styles.pill, { marginLeft: 'auto', backgroundColor: '#FFF' }]}>
-            <Ionicons name="time-outline" size={12} color="#000" />
-            <Text style={styles.pillText}>{deadlineText}</Text>
           </View>
-        </View>
-      </Pressable>
-    </Animated.View>
+
+          {/* Subtle divider */}
+          <View style={styles.divider} />
+
+          {/* Row 3: Key Metrics & Deadline */}
+          <View style={styles.footerRow}>
+            <View style={styles.metaGroup}>
+              {job.totalPosts > 0 ? (
+                <View style={styles.metaItem}>
+                  <Ionicons name="people-outline" size={14} color={ThemeColors.textSecondary} />
+                  <Text style={[styles.metaText, ThemeFonts.tabular]}>
+                    {job.totalPosts.toLocaleString('en-IN')} posts
+                  </Text>
+                </View>
+              ) : null}
+
+              {shortSalary && !compact ? (
+                <View style={styles.metaItem}>
+                  <Ionicons name="cash-outline" size={14} color={ThemeColors.textSecondary} />
+                  <Text style={[styles.metaText, ThemeFonts.tabular]} numberOfLines={1}>
+                    {shortSalary}
+                  </Text>
+                </View>
+              ) : null}
+
+              {hasPdf && !compact ? (
+                <View style={styles.metaItem}>
+                  <Ionicons name="document-text-outline" size={14} color={ThemeColors.infoText} />
+                  <Text style={[styles.metaText, { color: ThemeColors.infoText }]}>PDF</Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Badge label={deadlineText} tone={deadlineTone} icon={deadlineIcon} tabular />
+          </View>
+        </Pressable>
+      </View>
+    </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  cardWrapper: {
-    marginHorizontal: ThemeSpacing.lg,
-    marginVertical: 8,
-    borderRadius: ThemeBorderRadius.xl,
-    ...ThemeShadow.card,
-  },
   card: {
-    borderRadius: ThemeBorderRadius.xl,
-    borderWidth: 2,
+    flexDirection: 'row',
+    backgroundColor: ThemeColors.surface,
+    borderRadius: ThemeBorderRadius.lg,
+    borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    overflow: 'hidden',
-    padding: ThemeSpacing.md,
+    height: '100%' as any,
   },
-  cardInner: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: ThemeBorderRadius.md,
-    borderWidth: 2,
-    borderColor: ThemeColors.border,
+  cardExpired: {
+    backgroundColor: ThemeColors.surfaceMuted,
+  },
+  cardHovered: {
+    transform: [{ translateX: -1 }, { translateY: -2 }],
+  },
+  cardPressed: {
+    transform: [{ translateX: 2 }, { translateY: 2 }],
+  },
+  accentStripe: {
+    width: 7,
+    borderTopLeftRadius: ThemeBorderRadius.lg - 2,
+    borderBottomLeftRadius: ThemeBorderRadius.lg - 2,
+    borderRightWidth: ThemeBorderWidth.hairline,
+    borderRightColor: ThemeColors.border,
+  },
+  body: {
+    flex: 1,
+    padding: ThemeSpacing.lg,
+    justifyContent: 'space-between',
+    gap: ThemeSpacing.sm + 2,
+  },
+  bodyCompact: {
     padding: ThemeSpacing.md,
-    marginBottom: ThemeSpacing.md,
+    gap: ThemeSpacing.sm,
   },
   topRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: ThemeSpacing.sm,
+    justifyContent: 'space-between',
+    gap: ThemeSpacing.sm,
   },
-  badgeWrapper: {
+  badgeGroup: {
+    flex: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
-  },
-  badge: {
-    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#000',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: ThemeBorderRadius.full,
-    gap: 2,
-  },
-  badgeText: {
-    color: '#000',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
   bookmarkBtn: {
-    padding: 2,
+    width: 36,
+    height: 36,
+    borderRadius: ThemeBorderRadius.sm,
+    borderWidth: ThemeBorderWidth.control,
+    borderColor: ThemeColors.border,
+    backgroundColor: ThemeColors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
-  jobTitle: {
-    color: ThemeColors.textPrimary,
-    fontSize: ThemeFonts.sizes.md,
-    fontWeight: '800',
+  bookmarkBtnActive: {
+    backgroundColor: ThemeColors.primaryLight,
+  },
+  bookmarkBtnHover: {
+    backgroundColor: ThemeColors.surfaceSecondary,
+  },
+  bookmarkBtnPressed: {
+    transform: [{ scale: 0.94 }],
+  },
+  mainPressable: {
+    flex: 1,
+    justifyContent: 'space-between',
+    gap: ThemeSpacing.sm + 2,
+  },
+  titleBlock: {
+    gap: 4,
+  },
+  title: {
+    fontFamily: ThemeFonts.display,
+    fontSize: 16,
     lineHeight: 22,
-    marginBottom: 4,
+    color: ThemeColors.textPrimary,
+    letterSpacing: -0.2,
   },
-  departmentText: {
-    color: ThemeColors.textSecondary,
+  titleCompact: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  orgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  orgText: {
+    fontFamily: ThemeFonts.medium,
     fontSize: ThemeFonts.sizes.sm,
-    fontWeight: '600',
+    color: ThemeColors.textMuted,
+    flex: 1,
   },
-  bottomRow: {
+  divider: {
+    height: 1,
+    backgroundColor: ThemeColors.borderSubtle,
+  },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: ThemeSpacing.sm,
+  },
+  metaGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: ThemeSpacing.md,
+    flexShrink: 1,
   },
-  pill: {
+  metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#000',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: ThemeBorderRadius.full,
-    ...ThemeShadow.button,
-    elevation: 2, // smaller shadow for inner pills
   },
-  pillText: {
+  metaText: {
+    fontFamily: ThemeFonts.semiBold,
     fontSize: ThemeFonts.sizes.xs,
-    fontWeight: '800',
-    color: '#000',
+    color: ThemeColors.textSecondary,
   },
 });

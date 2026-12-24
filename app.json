@@ -6,23 +6,26 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "sarkarinaukri",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "splash": {
-      "backgroundColor": "#0A0A0F"
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8F4FF"
     },
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "com.sarkarinaukri.app"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0A0A0F",
+        "backgroundColor": "#F8F4FF",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "package": "com.sarkarinaukri.app"
     },
     "web": {
       "bundler": "metro",
+      "output": "static",
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
@@ -31,7 +34,7 @@
       [
         "expo-status-bar",
         {
-          "style": "light"
+          "style": "dark"
         }
       ]
     ],
@@ -41,7 +44,7 @@
     "extra": {
       "router": {},
       "expo-status-bar": {
-        "style": "light"
+        "style": "dark"
       },
       "eas": {
         "projectId": "47dc00bb-5d5e-40fe-9cc6-7293f6ad470b"
