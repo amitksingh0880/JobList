@@ -228,7 +228,6 @@ const styles = StyleSheet.create({
     borderRadius: ThemeBorderRadius.lg,
     borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    height: '100%' as any,
   },
   cardExpired: {
     backgroundColor: ThemeColors.surfaceMuted,
@@ -249,7 +248,6 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     padding: ThemeSpacing.lg,
-    justifyContent: 'space-between',
     gap: ThemeSpacing.sm + 2,
   },
   bodyCompact: {
@@ -290,8 +288,6 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.94 }],
   },
   mainPressable: {
-    flex: 1,
-    justifyContent: 'space-between',
     gap: ThemeSpacing.sm + 2,
   },
   titleBlock: {

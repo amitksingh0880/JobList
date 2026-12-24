@@ -393,7 +393,6 @@ const styles = StyleSheet.create({
     borderRadius: ThemeBorderRadius.lg,
     borderWidth: ThemeBorderWidth.default,
     borderColor: ThemeColors.border,
-    height: '100%' as any,
     ...ThemeShadow.xs,
   },
   stripe: {
@@ -406,7 +405,6 @@ const styles = StyleSheet.create({
   cardBody: {
     flex: 1,
     padding: ThemeSpacing.lg,
-    justifyContent: 'space-between',
     gap: ThemeSpacing.sm,
   },
   topRow: {
